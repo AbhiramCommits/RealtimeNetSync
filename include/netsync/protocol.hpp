@@ -149,7 +149,8 @@ bool read_snapshot_full(BitReader& reader, World& world, Tick* tick_out = nullpt
 // baseline, so omitted entities are simply refreshed on a later tick.
 void write_snapshot_delta(const World& baseline, const World& current, Tick baseline_tick,
                           Tick tick, BitWriter& writer, uint8_t fidelity_stride = 1);
-bool read_snapshot_delta(BitReader& reader, World& baseline_in_out);
+bool read_snapshot_delta(BitReader& reader, World& baseline_in_out,
+                         Tick* baseline_tick_out = nullptr, Tick* tick_out = nullptr);
 
 std::vector<uint8_t> serialize_snapshot_full(const World& world, Tick tick);
 std::vector<uint8_t> serialize_snapshot_delta(const World& baseline, const World& current,

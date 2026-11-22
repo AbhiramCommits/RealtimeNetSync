@@ -346,11 +346,10 @@ void write_snapshot_delta(const World& baseline, const World& current, Tick base
     }
 }
 
-bool read_snapshot_delta(BitReader& reader, World& baseline_in_out) {
+bool read_snapshot_delta(BitReader& reader, World& baseline_in_out, Tick* baseline_tick_out,
+                         Tick* tick_out) {
     const Tick baseline_tick = reader.read_bits(32);
     const Tick tick = reader.read_bits(32);
-    (void)baseline_tick;
-    (void)tick;
     const uint64_t changed = reader.read_varint();
     if (!reader.ok() || changed > kMaxEntities) {
         reader.set_error();
@@ -412,6 +411,12 @@ bool read_snapshot_delta(BitReader& reader, World& baseline_in_out) {
         if (static_cast<uint32_t>(index) + 1 > baseline_in_out.count()) {
             baseline_in_out.set_entity_count(static_cast<uint16_t>(index + 1));
         }
+    }
+    if (baseline_tick_out != nullptr) {
+        *baseline_tick_out = baseline_tick;
+    }
+    if (tick_out != nullptr) {
+        *tick_out = tick;
     }
     return true;
 }

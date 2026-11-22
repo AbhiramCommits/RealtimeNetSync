@@ -17,6 +17,12 @@ add_library(netsync STATIC
     src/sim/sim.cpp
     src/proto/bitstream.cpp
     src/proto/protocol.cpp
+    src/net/socket.cpp
+    src/net/link.cpp
+    src/net/connection.cpp
+    src/net/snapshot_buffer.cpp
+    src/game/server.cpp
+    src/game/client.cpp
 )
 
 target_include_directories(netsync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -38,4 +44,20 @@ add_executable(test_protocol tests/test_protocol.cpp)
 target_link_libraries(test_protocol PRIVATE netsync)
 add_test(NAME protocol COMMAND test_protocol)
 
-set(NETSYNC_APP_TARGETS "")
+add_executable(test_connection tests/test_connection.cpp)
+target_link_libraries(test_connection PRIVATE netsync)
+add_test(NAME connection COMMAND test_connection)
+
+add_executable(test_replication tests/test_replication.cpp)
+target_link_libraries(test_replication PRIVATE netsync)
+add_test(NAME replication COMMAND test_replication)
+
+add_executable(netsync_server apps/server_main.cpp)
+target_link_libraries(netsync_server PRIVATE netsync)
+set_target_properties(netsync_server PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/apps)
+
+add_executable(netsync_client apps/client_main.cpp)
+target_link_libraries(netsync_client PRIVATE netsync)
+set_target_properties(netsync_client PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/apps)
+
+set(NETSYNC_APP_TARGETS netsync_server netsync_client)
