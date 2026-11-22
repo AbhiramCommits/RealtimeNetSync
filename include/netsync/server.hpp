@@ -18,6 +18,7 @@ struct ServerConfig {
     uint16_t max_clients = 128;
     uint16_t entity_count = 64;
     bool enable_bots = true;
+    bool delta_enabled = true;
     uint32_t bot_seed = 1;
     uint32_t bandwidth_bytes_per_sec = 0; // per client, 0 = unlimited
     uint32_t timeout_ms = 5000;
@@ -62,6 +63,7 @@ class Server {
     uint64_t total_snapshots() const;
     uint64_t total_full_snapshots() const;
     uint64_t total_resyncs() const;
+    const std::vector<uint64_t>& tick_durations_us() const { return tick_durations_us_; }
 
     void stop() { running_ = false; }
     bool running() const { return running_; }
@@ -70,7 +72,17 @@ class Server {
     struct TransmittedSnapshot {
         Tick tick = 0;
         uint64_t hash = 0;
-        World world;
+        std::shared_ptr<const World> world;
+    };
+
+    struct SnapshotCacheEntry {
+        Tick tick = 0;
+        Tick baseline_tick = 0;
+        uint8_t stride = 1;
+        bool full = false;
+        uint64_t hash = 0;
+        std::vector<uint8_t> payload;
+        std::shared_ptr<const World> client_view;
     };
 
     struct Session {
@@ -134,6 +146,9 @@ class Server {
 
     std::deque<std::pair<Tick, World>> history_;
     std::vector<std::unique_ptr<Session>> sessions_;
+    std::vector<uint64_t> tick_durations_us_;
+    std::vector<SnapshotCacheEntry> snapshot_cache_;
+    std::shared_ptr<const World> tick_world_;
 };
 
 } // namespace netsync

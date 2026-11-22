@@ -16,7 +16,7 @@ namespace netsync {
 struct ClientConfig {
     uint16_t interp_ms = 100;
     bool prediction = true;
-    uint16_t prediction_lead_ticks = 6;
+    uint16_t prediction_lead_ticks = 12;
     float correction_threshold = 0.05f;
     uint32_t max_extrapolation_ms = 250;
     uint32_t resync_desync_ticks = 30;
@@ -59,11 +59,16 @@ class Client {
     double total_correction() const { return total_correction_; }
     double max_correction() const { return max_correction_; }
     uint32_t resyncs() const { return resyncs_; }
+    uint32_t resync_reason_baseline() const { return resync_reason_baseline_; }
+    uint32_t resync_reason_decode() const { return resync_reason_decode_; }
+    uint32_t resync_reason_hash() const { return resync_reason_hash_; }
+    uint32_t resync_reason_gap() const { return resync_reason_gap_; }
     uint32_t desync_streak() const { return desync_streak_; }
 
     double rtt_ms() const { return connection_.rtt_ms(); }
     double loss_rate() const { return connection_.loss_rate(); }
     uint64_t bytes_received() const { return connection_.bytes_received(); }
+    uint64_t bytes_sent() const { return connection_.bytes_sent(); }
     uint64_t packets_received() const { return connection_.packets_received(); }
     const std::string& last_event() const { return last_event_; }
 
@@ -82,7 +87,7 @@ class Client {
     void send_hello();
     void send_ack(Tick tick, uint64_t hash);
     void send_input_frame(Tick newest_tick);
-    void request_resync();
+    void request_resync(int reason);
 
     void handle_message(PacketType type, const uint8_t* payload, size_t length);
     void handle_welcome(BitReader& reader);
@@ -134,6 +139,10 @@ class Client {
     double total_correction_ = 0.0;
     double max_correction_ = 0.0;
     uint32_t resyncs_ = 0;
+    uint32_t resync_reason_baseline_ = 0;
+    uint32_t resync_reason_decode_ = 0;
+    uint32_t resync_reason_hash_ = 0;
+    uint32_t resync_reason_gap_ = 0;
     uint32_t desync_streak_ = 0;
     std::string last_event_;
 };

@@ -198,7 +198,7 @@ int main(int argc, char** argv) {
     Server server(config, 0);
 
     std::map<Endpoint, UdpPeerTransport*> peers;
-    std::vector<uint8_t> buffer(2048);
+    std::vector<uint8_t> buffer(8192);
 
     const auto start = std::chrono::steady_clock::now();
     uint64_t last_stats_us = 0;

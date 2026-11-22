@@ -1,6 +1,7 @@
 #include "netsync/server.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "netsync/protocol.hpp"
@@ -22,6 +23,7 @@ Server::Server(const ServerConfig& config, uint64_t now_us)
     }
     canonicalize(world_);
     history_.emplace_back(Tick{0}, world_);
+    tick_world_ = std::make_shared<const World>(world_);
 }
 
 bool Server::accept_transport(const Endpoint& endpoint, std::unique_ptr<ITransport> transport,
@@ -82,6 +84,7 @@ void Server::advance_to(uint64_t now_us) {
 }
 
 void Server::run_tick() {
+    const auto tick_start = std::chrono::steady_clock::now();
     const Tick next = tick_ + 1;
     std::vector<PlayerInput> inputs(entity_count_);
     for (auto& input : inputs) {
@@ -109,6 +112,8 @@ void Server::run_tick() {
     while (history_.size() > kHistoryLimit) {
         history_.pop_front();
     }
+    tick_world_ = std::make_shared<const World>(world_);
+    snapshot_cache_.clear();
 
     for (auto& session : sessions_) {
         if (session->active && session->welcomed) {
@@ -122,6 +127,14 @@ void Server::run_tick() {
                 }
             }
         }
+    }
+
+    const auto tick_end = std::chrono::steady_clock::now();
+    const uint64_t elapsed_us = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(tick_end - tick_start).count());
+    tick_durations_us_.push_back(elapsed_us);
+    if (tick_durations_us_.size() > 100000) {
+        tick_durations_us_.erase(tick_durations_us_.begin());
     }
 }
 
@@ -175,6 +188,8 @@ EntityId Server::allocate_entity() {
         ++entity_count_;
         world_.spawn_grid(static_cast<uint16_t>(entity_count_ - 1), entity_count_);
         controlled_[entity_count_ - 1] = true;
+        tick_world_ = std::make_shared<const World>(world_);
+        snapshot_cache_.clear();
         return entity_count_;
     }
     return 0;
@@ -284,7 +299,7 @@ void Server::handle_ack(Session& session, BitReader& reader) {
         ++session.resyncs;
         return;
     }
-    session.baseline_world = found->world;
+    session.baseline_world = *found->world;
     session.baseline_tick = ack.tick;
     session.baseline_valid = true;
     session.last_acked_tick = ack.tick;
@@ -335,43 +350,73 @@ void Server::send_snapshot(Session& session, bool force_full) {
         session.fidelity_stride = 1;
     }
 
-    bool full = force_full || !session.baseline_valid;
-    BitWriter snapshot(4096);
-    World client_view;
-    if (full) {
-        write_snapshot_full(world_, tick_, snapshot);
-        snapshot.align();
-        client_view = world_;
-    } else {
-        write_snapshot_delta(session.baseline_world, world_, session.baseline_tick, tick_, snapshot,
-                             session.fidelity_stride);
-        snapshot.align();
-        std::vector<uint8_t> bytes(snapshot.data().begin(),
-                                   snapshot.data().begin() +
-                                       static_cast<std::ptrdiff_t>(snapshot.bytes_written()));
-        BitReader probe(bytes);
-        client_view = session.baseline_world;
-        Tick baseline_tick = 0;
-        Tick tick = 0;
-        if (!read_snapshot_delta(probe, client_view, &baseline_tick, &tick)) {
-            full = true;
-            snapshot.reset();
-            write_snapshot_full(world_, tick_, snapshot);
-            snapshot.align();
-            client_view = world_;
+    bool full = force_full || !config_.delta_enabled || !session.baseline_valid;
+    const Tick baseline_tick = session.baseline_tick;
+    const uint8_t stride = session.fidelity_stride;
+
+    SnapshotCacheEntry* cached = nullptr;
+    for (auto& entry : snapshot_cache_) {
+        if (entry.tick == tick_ && entry.full == full &&
+            (full || (entry.baseline_tick == baseline_tick && entry.stride == stride))) {
+            cached = &entry;
+            break;
         }
     }
 
-    const uint64_t hash = client_view.hash();
-    snapshot.write_bits(static_cast<uint32_t>(hash & 0xFFFFFFFFu), 32);
-    snapshot.write_bits(static_cast<uint32_t>(hash >> 32), 32);
-    snapshot.align();
+    if (cached == nullptr) {
+        SnapshotCacheEntry entry;
+        entry.tick = tick_;
+        entry.baseline_tick = baseline_tick;
+        entry.stride = stride;
+        entry.full = full;
 
-    std::vector<uint8_t> payload(snapshot.data().begin(),
-                                 snapshot.data().begin() +
-                                     static_cast<std::ptrdiff_t>(snapshot.bytes_written()));
+        BitWriter snapshot(4096);
+        std::shared_ptr<const World> client_view;
+        if (full) {
+            write_snapshot_full(world_, tick_, snapshot);
+            snapshot.align();
+            client_view =
+                tick_world_ != nullptr ? tick_world_ : std::make_shared<const World>(world_);
+        } else {
+            write_snapshot_delta(session.baseline_world, world_, baseline_tick, tick_, snapshot,
+                                 stride);
+            snapshot.align();
+            if (stride <= 1 && tick_world_ != nullptr) {
+                client_view = tick_world_;
+            } else {
+                auto view = std::make_shared<World>(session.baseline_world);
+                BitReader probe(snapshot.data().data(), snapshot.bytes_written());
+                Tick read_baseline = 0;
+                Tick read_tick = 0;
+                if (!read_snapshot_delta(probe, *view, &read_baseline, &read_tick)) {
+                    full = true;
+                    entry.full = true;
+                    snapshot.reset();
+                    write_snapshot_full(world_, tick_, snapshot);
+                    snapshot.align();
+                    client_view = tick_world_ != nullptr ? tick_world_
+                                                         : std::make_shared<const World>(world_);
+                } else {
+                    client_view = std::move(view);
+                }
+            }
+        }
+
+        entry.hash = client_view->hash();
+        snapshot.write_bits(static_cast<uint32_t>(entry.hash & 0xFFFFFFFFu), 32);
+        snapshot.write_bits(static_cast<uint32_t>(entry.hash >> 32), 32);
+        snapshot.align();
+        entry.payload.assign(snapshot.data().begin(),
+                             snapshot.data().begin() +
+                                 static_cast<std::ptrdiff_t>(snapshot.bytes_written()));
+        entry.client_view = std::move(client_view);
+        snapshot_cache_.push_back(std::move(entry));
+        cached = &snapshot_cache_.back();
+    }
+
+    full = cached->full;
     const PacketType type = full ? PacketType::SnapshotFull : PacketType::SnapshotDelta;
-    if (!session.connection->send(type, payload, true)) {
+    if (!session.connection->send(type, cached->payload, true)) {
         ++session.dropped_snapshots;
         session.last_drop_us = now_us_;
         session.fidelity_stride =
@@ -382,13 +427,10 @@ void Server::send_snapshot(Session& session, bool force_full) {
     session.snapshots_sent++;
     if (full) {
         ++session.full_snapshots;
-        session.baseline_world = client_view;
-        session.baseline_tick = tick_;
-        session.baseline_valid = true;
     } else {
         ++session.delta_snapshots;
     }
-    session.transmitted.push_back(TransmittedSnapshot{tick_, hash, client_view});
+    session.transmitted.push_back(TransmittedSnapshot{tick_, cached->hash, cached->client_view});
     while (session.transmitted.size() > kTransmittedLimit) {
         session.transmitted.pop_front();
     }

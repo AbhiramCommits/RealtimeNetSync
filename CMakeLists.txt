@@ -60,4 +60,8 @@ add_executable(netsync_client apps/client_main.cpp)
 target_link_libraries(netsync_client PRIVATE netsync)
 set_target_properties(netsync_client PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/apps)
 
-set(NETSYNC_APP_TARGETS netsync_server netsync_client)
+add_executable(netsync_bench apps/bench_main.cpp)
+target_link_libraries(netsync_bench PRIVATE netsync)
+set_target_properties(netsync_bench PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/apps)
+
+set(NETSYNC_APP_TARGETS netsync_server netsync_client netsync_bench)

@@ -8,7 +8,7 @@ namespace netsync {
 namespace {
 
 constexpr size_t kHeaderBytes = 10;
-constexpr size_t kMaxDatagram = 2048;
+constexpr size_t kMaxDatagram = 8192;
 constexpr size_t kSentHistory = 512;
 constexpr size_t kLossWindow = 256;
 constexpr size_t kReceiveBufferCap = 4096;
@@ -92,16 +92,18 @@ bool Connection::transmit(PacketType type, const uint8_t* payload, size_t length
     header.ack = receive_latest_;
     header.ack_bitfield = receive_bitfield_;
 
-    BitWriter writer(total + 16);
-    write_packet_header(writer, header);
-    writer.align();
-    if (length > 0) {
-        writer.write_bytes(payload, length);
-    }
-    writer.align();
+    BitWriter header_writer(kHeaderBytes);
+    write_packet_header(header_writer, header);
+    header_writer.align();
 
-    const size_t wire_size = writer.bytes_written();
-    if (wire_size > kMaxDatagram || !transport_->send(remote_, writer.data().data(), wire_size)) {
+    std::vector<uint8_t> wire(kHeaderBytes + length);
+    std::memcpy(wire.data(), header_writer.data().data(), kHeaderBytes);
+    if (length > 0) {
+        std::memcpy(wire.data() + kHeaderBytes, payload, length);
+    }
+
+    const size_t wire_size = wire.size();
+    if (wire_size > kMaxDatagram || !transport_->send(remote_, wire.data(), wire_size)) {
         tokens_ += static_cast<double>(total);
         return false;
     }
@@ -209,10 +211,11 @@ void Connection::process_ack(uint16_t ack, uint32_t bitfield, uint64_t now_us) {
         if (diff == 0) {
             mark_acked(packet, now_us);
         } else if (diff <= 32) {
+            // The peer's window says "not received yet". With reordering this
+            // packet may still be in flight, so keep it pending; it becomes lost
+            // only when the window slides past it or it expires.
             if ((bitfield >> (diff - 1)) & 1u) {
                 mark_acked(packet, now_us);
-            } else {
-                mark_lost(packet);
             }
         } else if (sequence_greater_than(ack, packet.sequence)) {
             mark_lost(packet);

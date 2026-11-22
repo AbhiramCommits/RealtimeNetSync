@@ -113,6 +113,12 @@ TEST_CASE("ack bitfield identifies lost packets under 20 percent loss") {
         pair.link.advance(2000);
         pair.a->update(pair.link.now_us());
     }
+    // Let undecided packets age out so every sent packet is either acked or lost.
+    for (int i = 0; i < 1300; ++i) {
+        pair.b->send(PacketType::Hello, {}, false);
+        pair.link.advance(2000);
+        pair.a->update(pair.link.now_us());
+    }
 
     const size_t accounted = received_by_b.size() + lost_at_a.size();
     CHECK(accounted + 2 >= sent.size());
