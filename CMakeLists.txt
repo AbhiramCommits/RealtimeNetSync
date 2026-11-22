@@ -15,6 +15,8 @@ set(NETSYNC_WARNINGS -Wall -Wextra -Wpedantic -Werror)
 
 add_library(netsync STATIC
     src/sim/sim.cpp
+    src/proto/bitstream.cpp
+    src/proto/protocol.cpp
 )
 
 target_include_directories(netsync PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
@@ -31,5 +33,9 @@ enable_testing()
 add_executable(test_sim tests/test_sim.cpp)
 target_link_libraries(test_sim PRIVATE netsync)
 add_test(NAME sim COMMAND test_sim)
+
+add_executable(test_protocol tests/test_protocol.cpp)
+target_link_libraries(test_protocol PRIVATE netsync)
+add_test(NAME protocol COMMAND test_protocol)
 
 set(NETSYNC_APP_TARGETS "")
