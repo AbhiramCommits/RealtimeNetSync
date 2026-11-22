@@ -69,6 +69,7 @@ class Client {
     double loss_rate() const { return connection_.loss_rate(); }
     uint64_t bytes_received() const { return connection_.bytes_received(); }
     uint64_t bytes_sent() const { return connection_.bytes_sent(); }
+    size_t pending_events() const { return connection_.pending_events(); }
     uint64_t packets_received() const { return connection_.packets_received(); }
     const std::string& last_event() const { return last_event_; }
 

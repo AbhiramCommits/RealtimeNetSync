@@ -5,3 +5,5 @@ compile_commands.json
 *.o
 *.dSYM/
 .cache/
+
+results/ci.csv

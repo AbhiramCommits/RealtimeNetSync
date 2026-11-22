@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build-test:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+
+      - name: Build
+        run: cmake --build build -j
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Configure sanitizer build
+        run: cmake -B build-asan -DCMAKE_BUILD_TYPE=RelWithDebInfo -DNETSYNC_SANITIZE=ON
+
+      - name: Build sanitizer build
+        run: cmake --build build-asan -j
+
+      - name: Test sanitizer build
+        run: ctest --test-dir build-asan --output-on-failure
+
+      - name: Benchmark smoke
+        run: ./build/apps/netsync_bench --scenario broadband --clients 16 --seconds 5 --csv results/ci.csv
+
+      - name: Validate result columns
+        run: python3 scripts/analyze.py --check --csv results/ci.csv

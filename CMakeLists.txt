@@ -52,6 +52,10 @@ add_executable(test_replication tests/test_replication.cpp)
 target_link_libraries(test_replication PRIVATE netsync)
 add_test(NAME replication COMMAND test_replication)
 
+add_executable(test_integration tests/test_integration.cpp)
+target_link_libraries(test_integration PRIVATE netsync)
+add_test(NAME integration COMMAND test_integration)
+
 add_executable(netsync_server apps/server_main.cpp)
 target_link_libraries(netsync_server PRIVATE netsync)
 set_target_properties(netsync_server PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/apps)

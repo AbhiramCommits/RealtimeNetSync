@@ -528,4 +528,12 @@ uint64_t Server::total_resyncs() const {
     return total;
 }
 
+size_t Server::max_pending_events() const {
+    size_t maximum = 0;
+    for (const auto& session : sessions_) {
+        maximum = std::max(maximum, session->connection->pending_events());
+    }
+    return maximum;
+}
+
 } // namespace netsync

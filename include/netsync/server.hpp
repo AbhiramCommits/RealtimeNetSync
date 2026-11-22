@@ -63,6 +63,7 @@ class Server {
     uint64_t total_snapshots() const;
     uint64_t total_full_snapshots() const;
     uint64_t total_resyncs() const;
+    size_t max_pending_events() const;
     const std::vector<uint64_t>& tick_durations_us() const { return tick_durations_us_; }
 
     void stop() { running_ = false; }
