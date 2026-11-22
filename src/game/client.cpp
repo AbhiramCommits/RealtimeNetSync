@@ -99,16 +99,7 @@ void Client::send_input_frame(Tick newest_tick) {
     connection_.send(PacketType::InputFrame, payload, false);
 }
 
-void Client::request_resync(int reason) {
-    if (reason == 1) {
-        ++resync_reason_decode_;
-    } else if (reason == 2) {
-        ++resync_reason_baseline_;
-    } else if (reason == 3) {
-        ++resync_reason_hash_;
-    } else if (reason == 4) {
-        ++resync_reason_gap_;
-    }
+void Client::request_resync() {
     if (now_us_ - last_resync_us_ < 250'000) {
         return;
     }
@@ -167,13 +158,13 @@ void Client::handle_snapshot_full(BitReader& reader) {
     World world;
     Tick tick = 0;
     if (!read_snapshot_full(reader, world, &tick)) {
-        request_resync(1);
+        request_resync();
         return;
     }
     reader.align();
     const uint64_t hash = read_world_hash(reader);
     if (!reader.ok()) {
-        request_resync(1);
+        request_resync();
         return;
     }
     apply_snapshot(tick, world, hash, true);
@@ -187,12 +178,12 @@ void Client::handle_snapshot_delta(BitReader& reader) {
     const Tick baseline_tick = probe.read_bits(32);
     (void)probe.read_bits(32);
     if (!probe.ok()) {
-        request_resync(1);
+        request_resync();
         return;
     }
     const World* baseline = snapshots_.find(baseline_tick);
     if (baseline == nullptr) {
-        request_resync(2);
+        request_resync();
         return;
     }
     World world = *baseline;
@@ -200,13 +191,13 @@ void Client::handle_snapshot_delta(BitReader& reader) {
     Tick tick = 0;
     if (!read_snapshot_delta(reader, world, &read_baseline, &tick) ||
         read_baseline != baseline_tick) {
-        request_resync(1);
+        request_resync();
         return;
     }
     reader.align();
     const uint64_t hash = read_world_hash(reader);
     if (!reader.ok()) {
-        request_resync(1);
+        request_resync();
         return;
     }
     apply_snapshot(tick, world, hash, false);
@@ -237,7 +228,7 @@ void Client::apply_snapshot(Tick tick, const World& world, uint64_t hash, bool f
     }
     const bool newest = !has_snapshot_ || static_cast<int32_t>(tick - latest_tick_) > 0;
     if (has_snapshot_ && newest && static_cast<int32_t>(tick - latest_tick_) > 90) {
-        request_resync(4);
+        request_resync();
         if (!full) {
             return;
         }
@@ -245,7 +236,7 @@ void Client::apply_snapshot(Tick tick, const World& world, uint64_t hash, bool f
     if (world.hash() != hash) {
         ++desync_streak_;
         if (desync_streak_ >= config_.resync_desync_ticks) {
-            request_resync(3);
+            request_resync();
         }
         return;
     }
@@ -489,15 +480,6 @@ World Client::render_world() const {
     const uint32_t max_extrapolation_ticks =
         static_cast<uint32_t>(config_.max_extrapolation_ms) * config_.tick_rate / 1000u;
     return snapshots_.sample(static_cast<double>(target), max_extrapolation_ticks);
-}
-
-bool Client::remote_world_at(Tick tick, World& out) const {
-    const World* world = snapshots_.find(tick);
-    if (world == nullptr) {
-        return false;
-    }
-    out = *world;
-    return true;
 }
 
 void Client::send_chat(const std::string& text) {

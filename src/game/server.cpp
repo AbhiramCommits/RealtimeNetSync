@@ -463,8 +463,6 @@ const World* Server::history_at(Tick tick) const {
     return nullptr;
 }
 
-Tick Server::oldest_history_tick() const { return history_.empty() ? 0 : history_.front().first; }
-
 size_t Server::client_count() const {
     size_t count = 0;
     for (const auto& session : sessions_) {

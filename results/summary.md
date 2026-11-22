@@ -89,18 +89,18 @@ Remote error is measured against the authoritative state at the client's render 
 
 | Scenario | Clients | Tick p50 (us) | Tick p99 (us) | Sim ticks/s | 60 Hz headroom (p99 < 8.33 ms) |
 |---|---|---|---|---|---|
-| lan | 1 | 38 | 69 | 59.88 | yes |
-| lan | 16 | 48 | 95 | 59.88 | yes |
-| lan | 64 | 77 | 150 | 59.88 | yes |
-| lan | 128 | 122 | 248 | 59.88 | yes |
-| broadband | 1 | 54 | 86 | 59.88 | yes |
-| broadband | 16 | 139 | 240 | 59.88 | yes |
-| broadband | 64 | 148 | 332 | 59.88 | yes |
-| broadband | 128 | 211 | 586 | 59.88 | yes |
-| mobile | 1 | 66 | 199 | 59.88 | yes |
-| mobile | 16 | 255 | 633 | 59.88 | yes |
-| mobile | 64 | 323 | 1,125 | 59.88 | yes |
-| mobile | 128 | 339 | 646 | 59.88 | yes |
+| lan | 1 | 35 | 61 | 59.88 | yes |
+| lan | 16 | 43 | 83 | 59.88 | yes |
+| lan | 64 | 83 | 165 | 59.88 | yes |
+| lan | 128 | 112 | 225 | 59.88 | yes |
+| broadband | 1 | 46 | 75 | 59.88 | yes |
+| broadband | 16 | 101 | 164 | 59.88 | yes |
+| broadband | 64 | 142 | 259 | 59.88 | yes |
+| broadband | 128 | 207 | 409 | 59.88 | yes |
+| mobile | 1 | 41 | 56 | 59.88 | yes |
+| mobile | 16 | 190 | 682 | 59.88 | yes |
+| mobile | 64 | 246 | 729 | 59.88 | yes |
+| mobile | 128 | 281 | 454 | 59.88 | yes |
 
 Maximum clients with p99 tick time under half a tick (8.33 ms): lan = 128, broadband = 128, mobile = 128.
 

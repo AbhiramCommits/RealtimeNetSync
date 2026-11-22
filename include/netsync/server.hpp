@@ -54,7 +54,6 @@ class Server {
     const World& world() const { return world_; }
     uint64_t hash() const { return world_.hash(); }
     const World* history_at(Tick tick) const;
-    Tick oldest_history_tick() const;
 
     size_t client_count() const;
     size_t session_count() const { return sessions_.size(); }

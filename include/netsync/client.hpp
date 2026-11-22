@@ -50,7 +50,6 @@ class Client {
     double estimated_server_tick() const;
     Tick render_tick() const;
     World render_world() const;
-    bool remote_world_at(Tick tick, World& out) const;
 
     uint32_t snapshots_received() const { return snapshots_received_; }
     uint32_t full_snapshots_received() const { return full_snapshots_received_; }
@@ -59,10 +58,6 @@ class Client {
     double total_correction() const { return total_correction_; }
     double max_correction() const { return max_correction_; }
     uint32_t resyncs() const { return resyncs_; }
-    uint32_t resync_reason_baseline() const { return resync_reason_baseline_; }
-    uint32_t resync_reason_decode() const { return resync_reason_decode_; }
-    uint32_t resync_reason_hash() const { return resync_reason_hash_; }
-    uint32_t resync_reason_gap() const { return resync_reason_gap_; }
     uint32_t desync_streak() const { return desync_streak_; }
 
     double rtt_ms() const { return connection_.rtt_ms(); }
@@ -88,7 +83,7 @@ class Client {
     void send_hello();
     void send_ack(Tick tick, uint64_t hash);
     void send_input_frame(Tick newest_tick);
-    void request_resync(int reason);
+    void request_resync();
 
     void handle_message(PacketType type, const uint8_t* payload, size_t length);
     void handle_welcome(BitReader& reader);
@@ -140,10 +135,6 @@ class Client {
     double total_correction_ = 0.0;
     double max_correction_ = 0.0;
     uint32_t resyncs_ = 0;
-    uint32_t resync_reason_baseline_ = 0;
-    uint32_t resync_reason_decode_ = 0;
-    uint32_t resync_reason_hash_ = 0;
-    uint32_t resync_reason_gap_ = 0;
     uint32_t desync_streak_ = 0;
     std::string last_event_;
 };
