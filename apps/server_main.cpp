@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
@@ -5,6 +6,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <memory>
 #include <string>
@@ -13,6 +15,7 @@
 
 #include "netsync/server.hpp"
 #include "netsync/socket.hpp"
+#include "trace.hpp"
 
 using namespace netsync;
 
@@ -61,6 +64,9 @@ struct Options {
     int bandwidth_kbps = 2048;
     double duration = 15.0;
     int entities = 96;
+    int seed = 1;
+    std::string csv_path;
+    std::string trace_path;
     bool help = false;
 };
 
@@ -69,9 +75,12 @@ void print_usage() {
                 "  --port <port>             UDP listen port (default 40000)\n"
                 "  --tick-rate <hz>          simulation tick rate; must be 60 (default 60)\n"
                 "  --max-clients <n>         maximum concurrent clients (default 32)\n"
-                "  --bandwidth-kbps <kbps>   per-client downstream cap (default 2048)\n"
+                "  --bandwidth-kbps <kbps>   per-client downstream cap, 0 = none (default 2048)\n"
                 "  --entities <n>            entities in the world (default 96)\n"
                 "  --duration <seconds>      run time, 0 = until signal (default 15)\n"
+                "  --seed <n>                bot movement seed (default 1)\n"
+                "  --csv <path>              write per-second server stats CSV\n"
+                "  --trace <path>            write every tick's positions\n"
                 "  --help                    show this help\n");
 }
 
@@ -135,6 +144,17 @@ bool parse_options(int argc, char** argv, Options& options) {
                 std::fprintf(stderr, "invalid --entities\n");
                 return false;
             }
+        } else if (arg == "--seed") {
+            if (!next(value) || !parse_int(value, options.seed) || options.seed < 0) {
+                std::fprintf(stderr, "invalid --seed\n");
+                return false;
+            }
+        } else if (arg == "--csv" || arg == "--trace") {
+            if (!next(value)) {
+                std::fprintf(stderr, "invalid %s\n", arg.c_str());
+                return false;
+            }
+            (arg == "--csv" ? options.csv_path : options.trace_path) = value;
         } else if (arg == "--duration") {
             if (!next(value) || !parse_double(value, options.duration)) {
                 std::fprintf(stderr, "invalid --duration\n");
@@ -195,7 +215,24 @@ int main(int argc, char** argv) {
     config.entity_count = static_cast<uint16_t>(options.entities);
     config.enable_bots = true;
     config.bandwidth_bytes_per_sec = static_cast<uint32_t>(options.bandwidth_kbps) * 1024u / 8u;
+    config.bot_seed = static_cast<uint32_t>(options.seed);
     Server server(config, 0);
+
+    std::ofstream csv;
+    if (!options.csv_path.empty()) {
+        csv.open(options.csv_path);
+        csv << "t_seconds,clients,bytes,snapshots,full,resyncs,dropped,loss_pct,tick_p50_us,"
+               "tick_p99_us\n";
+    }
+    std::ofstream trace;
+    if (!options.trace_path.empty()) {
+        trace.open(options.trace_path, std::ios::binary);
+    }
+    if ((!options.csv_path.empty() && !csv) || (!options.trace_path.empty() && !trace)) {
+        std::fprintf(stderr, "could not open the CSV or trace path\n");
+        return 1;
+    }
+    Tick traced_tick = 0;
 
     std::map<Endpoint, UdpPeerTransport*> peers;
     std::vector<uint8_t> buffer(8192);
@@ -241,6 +278,14 @@ int main(int argc, char** argv) {
         }
 
         server.update(now);
+        if (trace.is_open()) {
+            while (traced_tick < server.tick()) {
+                ++traced_tick;
+                if (const World* world = server.history_at(traced_tick)) {
+                    write_trace(trace, traced_tick, 0, *world);
+                }
+            }
+        }
 
         if (now - last_stats_us >= 1'000'000) {
             last_stats_us = now;
@@ -257,6 +302,24 @@ int main(int argc, char** argv) {
                         static_cast<unsigned long long>(snapshots - server.total_full_snapshots()),
                         static_cast<unsigned long long>(server.total_resyncs()));
             std::fflush(stdout);
+            if (csv.is_open()) {
+                uint64_t dropped = 0;
+                double loss = 0.0;
+                for (const auto& stats : server.client_stats()) {
+                    dropped += stats.dropped_snapshots;
+                    loss += stats.loss_rate;
+                }
+                std::vector<uint64_t> ticks = server.tick_durations_us();
+                std::sort(ticks.begin(), ticks.end());
+                const size_t clients = std::max<size_t>(1, server.client_count());
+                csv << static_cast<double>(now) / 1'000'000.0 << ',' << server.client_count()
+                    << ',' << bytes << ',' << snapshots << ',' << server.total_full_snapshots()
+                    << ',' << server.total_resyncs() << ',' << dropped << ','
+                    << loss * 100.0 / static_cast<double>(clients) << ','
+                    << (ticks.empty() ? 0 : ticks[ticks.size() / 2]) << ','
+                    << (ticks.empty() ? 0 : ticks[ticks.size() * 99 / 100]) << "\n";
+                csv.flush();
+            }
             last_bytes = bytes;
             last_snapshots = snapshots;
         }
