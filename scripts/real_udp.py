@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Compare the link emulator with real UDP between two network namespaces.
+"""Compare the link emulator with real UDP between network namespaces.
 
 For each link profile this runs the in-process benchmark, then the real server
-and one process per client, joined by a veth pair with ``tc netem`` on both
-ends. Needs Linux and root. Writes results/real_udp.csv.
+and one process per client. Each client has its own namespace and its own veth
+pair with ``tc netem`` on both ends. Needs Linux and root. Writes results/real_udp.csv.
 """
 
 import array
@@ -33,24 +33,24 @@ def sh(command, check=True):
     return subprocess.run(command.split(), check=check, capture_output=True, text=True)
 
 
-def set_up_link(profile, mtu):
+def set_up_links(profile, mtu, clients):
+    """Give every client its own namespace, address and link, like real players."""
     latency, jitter, loss = PROFILES[profile]
-    tear_down_link()
-    for name in ("ns_server", "ns_client"):
-        sh(f"ip netns add {name}")
-    sh("ip link add veth_s netns ns_server type veth peer name veth_c netns ns_client")
-    for name, dev, ip in (("ns_server", "veth_s", 1), ("ns_client", "veth_c", 2)):
-        run = f"ip netns exec {name}"
-        sh(f"{run} ip addr add 10.77.0.{ip}/24 dev {dev}")
-        sh(f"{run} ip link set {dev} mtu {mtu} up")
-        # netem's default queue of 1,000 packets is too short for 64 clients.
-        netem = f"{run} tc qdisc add dev {dev} root netem limit 200000 delay {latency}ms"
-        netem += f" {jitter}ms" if jitter else ""
-        sh(netem + (f" loss {loss}%" if loss else ""))
+    netem = f"root netem limit 20000 delay {latency}ms"
+    netem += (f" {jitter}ms" if jitter else "") + (f" loss {loss}%" if loss else "")
+    sh("ip netns add ns_server")
+    for i in range(clients):
+        sh(f"ip netns add ns_c{i}")
+        sh(f"ip link add s{i} netns ns_server type veth peer name eth0 netns ns_c{i}")
+        for name, dev, host in (("ns_server", f"s{i}", 1), (f"ns_c{i}", "eth0", 2)):
+            run = f"ip netns exec {name}"
+            sh(f"{run} ip addr add 10.77.{i}.{host}/24 dev {dev}")
+            sh(f"{run} ip link set {dev} mtu {mtu} up")
+            sh(f"{run} tc qdisc add dev {dev} {netem}")
 
 
-def tear_down_link():
-    for name in ("ns_server", "ns_client"):
+def tear_down_links(clients):
+    for name in ("ns_server", *(f"ns_c{i}" for i in range(clients))):
         sh(f"ip netns del {name}", check=False)
 
 
@@ -92,7 +92,7 @@ def position_errors(truth, traces):
 
 
 def run_real(profile, clients, interp, mtu):
-    set_up_link(profile, mtu)
+    set_up_links(profile, mtu, clients)
     with tempfile.TemporaryDirectory() as tmp:
         server = subprocess.Popen(
             f"ip netns exec ns_server {APPS}/netsync_server --max-clients {clients}"
@@ -103,7 +103,7 @@ def run_real(profile, clients, interp, mtu):
         time.sleep(0.5)
         players = [
             subprocess.Popen(
-                f"ip netns exec ns_client {APPS}/netsync_client --host 10.77.0.1"
+                f"ip netns exec ns_c{i} {APPS}/netsync_client --host 10.77.{i}.1"
                 f" --interp-ms {interp} --duration {SECONDS} --csv {tmp}/c{i}.csv"
                 f" --trace {tmp}/c{i}.bin".split(),
                 stdout=subprocess.DEVNULL,
@@ -112,7 +112,7 @@ def run_real(profile, clients, interp, mtu):
         ]
         failed = sum(player.wait() != 0 for player in players)
         server.wait()
-        tear_down_link()
+        tear_down_links(clients)
 
         with open(f"{tmp}/server.csv") as handle:
             rows = [
@@ -157,7 +157,7 @@ def run_emulator(profile, clients, interp):
     with tempfile.TemporaryDirectory() as tmp:
         sh(
             f"{APPS}/netsync_bench --clients {clients} --entities {ENTITIES}"
-            f" --seconds {SECONDS} --seed {SEED} --latency-ms {latency} --jitter-ms {jitter}"
+            f" --seconds {SECONDS} --skip-seconds {WARMUP} --seed {SEED} --latency-ms {latency} --jitter-ms {jitter}"
             f" --loss-pct {loss} --interp-ms {interp} --csv {tmp}/out.csv"
         )
         with open(f"{tmp}/out.csv") as handle:

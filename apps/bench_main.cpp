@@ -34,6 +34,7 @@ struct Options {
     int clients = 16;
     int entities = 128;
     int seconds = 8;
+    int skip_seconds = 0;
     double latency_ms = 60.0;
     double jitter_ms = 0.0;
     double loss_pct = 0.0;
@@ -52,6 +53,7 @@ void print_usage() {
                 "  --clients <n>          number of simulated clients (default 16, max 256)\n"
                 "  --entities <n>         entities in the world (default 128, max 256)\n"
                 "  --seconds <n>          simulated seconds per run (default 8)\n"
+                "  --skip-seconds <n>     leave the first n seconds out of every figure (default 0)\n"
                 "  --latency-ms <ms>      one-way link latency (default 60)\n"
                 "  --jitter-ms <ms>       +/- link jitter (default 0)\n"
                 "  --loss-pct <pct>       packet loss percentage (default 0)\n"
@@ -133,6 +135,10 @@ bool parse_options(int argc, char** argv, Options& options) {
             if (!next(value) || !parse_int(value, options.seconds)) {
                 return false;
             }
+        } else if (arg == "--skip-seconds") {
+            if (!next(value) || !parse_int(value, options.skip_seconds)) {
+                return false;
+            }
         } else if (arg == "--latency-ms") {
             if (!next(value) || !parse_double(value, options.latency_ms)) {
                 return false;
@@ -185,6 +191,7 @@ bool parse_options(int argc, char** argv, Options& options) {
     }
     if (options.clients < 1 || options.clients > 256 || options.entities < 1 ||
         options.entities > 256 || options.seconds < 1 || options.seconds > 120 ||
+        options.skip_seconds < 0 || options.skip_seconds >= options.seconds ||
         options.latency_ms < 0.0 || options.jitter_ms < 0.0 || options.loss_pct < 0.0 ||
         options.loss_pct > 100.0 || options.reorder_pct < 0.0 || options.reorder_pct > 100.0 ||
         options.interp_ms < 0 || options.interp_ms > 1000) {
@@ -299,6 +306,13 @@ int main(int argc, char** argv) {
     local_errors.samples.reserve(static_cast<size_t>(options.clients) * 200u);
     const uint64_t total_us = static_cast<uint64_t>(options.seconds) * 1'000'000ull;
     const uint64_t warmup_us = 2'000'000ull;
+    const uint64_t skip_us = static_cast<uint64_t>(options.skip_seconds) * 1'000'000ull;
+    double skipped_corrections = 0.0;
+    uint64_t skipped_resyncs = 0;
+    uint64_t skipped_upstream = 0;
+    uint64_t skipped_downstream = 0;
+    uint64_t skipped_snapshots = 0;
+    uint64_t skipped_full = 0;
     for (uint64_t now_us = 1000; now_us <= total_us; now_us += 1000) {
         for (auto& link : links) {
             link->advance(1000);
@@ -308,7 +322,18 @@ int main(int argc, char** argv) {
             client->update(now_us);
         }
 
-        if (now_us > warmup_us && (now_us / 1000) % 3 == 0) {
+        if (now_us == skip_us) {
+            for (auto& client : clients) {
+                skipped_corrections += client->corrections();
+                skipped_resyncs += client->resyncs();
+                skipped_upstream += client->bytes_sent();
+            }
+            skipped_downstream = server.total_bytes_sent();
+            skipped_snapshots = server.total_snapshots();
+            skipped_full = server.total_full_snapshots();
+        }
+
+        if (now_us > std::max(warmup_us, skip_us) && (now_us / 1000) % 3 == 0) {
             for (auto& client : clients) {
                 if (!client->joined() || !client->has_world()) {
                     continue;
@@ -361,11 +386,15 @@ int main(int argc, char** argv) {
         upstream_bytes += client->bytes_sent();
     }
 
-    const uint64_t downstream_bytes = server.total_bytes_sent();
-    const uint64_t snapshots = server.total_snapshots();
-    const uint64_t full_snapshots = server.total_full_snapshots();
+    corrections -= skipped_corrections;
+    resyncs -= skipped_resyncs;
+    upstream_bytes -= skipped_upstream;
+
+    const uint64_t downstream_bytes = server.total_bytes_sent() - skipped_downstream;
+    const uint64_t snapshots = server.total_snapshots() - skipped_snapshots;
+    const uint64_t full_snapshots = server.total_full_snapshots() - skipped_full;
     const uint64_t delta_snapshots = snapshots >= full_snapshots ? snapshots - full_snapshots : 0;
-    const double runtime = static_cast<double>(options.seconds);
+    const double runtime = static_cast<double>(options.seconds - options.skip_seconds);
     const double downstream_per_client =
         static_cast<double>(downstream_bytes) / options.clients / runtime;
     const double upstream_per_client =
@@ -402,7 +431,7 @@ int main(int argc, char** argv) {
     const uint64_t p50 = percentile(tick_durations, 0.50);
     const uint64_t p99 = percentile(tick_durations, 0.99);
     const double sim_ticks_per_sec =
-        runtime > 0.0 ? static_cast<double>(server.tick()) / runtime : 0.0;
+        runtime > 0.0 ? static_cast<double>(server.tick()) / options.seconds : 0.0;
     double loss_sum = 0.0;
     size_t loss_sessions = 0;
     for (const auto& stats : server.client_stats()) {
