@@ -1,0 +1,34 @@
+name: real-udp
+
+# Compares the emulator with real UDP sockets over tc netem. Started by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: ["feat/real-udp"]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j
+      - name: Load netem
+        run: |
+          sudo modprobe sch_netem || {
+            sudo apt-get update -q
+            sudo apt-get install -yq "linux-modules-extra-$(uname -r)"
+            sudo modprobe sch_netem
+          }
+      - run: sudo python3 scripts/real_udp.py
+      - run: |
+          lscpu | grep -E '^(Model name|CPU\(s\))' > results/machine.txt
+          uname -r >> results/machine.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: real-udp
+          path: results/

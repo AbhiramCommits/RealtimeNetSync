@@ -23,7 +23,7 @@ class Fixed {
 
     // Only used at the boundary between the outside world (JSON/UI/config) and
     // the deterministic core. Never used inside the simulation itself.
-    static Fixed from_float(float value) {
+    static constexpr Fixed from_float(float value) {
         constexpr float kScale = 65536.0f;
         float scaled = value * kScale;
         int64_t rounded = scaled >= 0.0f ? static_cast<int64_t>(scaled + 0.5f)

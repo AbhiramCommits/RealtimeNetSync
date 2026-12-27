@@ -11,6 +11,7 @@
 
 #include "netsync/client.hpp"
 #include "netsync/socket.hpp"
+#include "trace.hpp"
 
 using namespace netsync;
 
@@ -56,6 +57,7 @@ struct Options {
     bool predict = true;
     double duration = 10.0;
     std::string csv_path;
+    std::string trace_path;
     bool help = false;
 };
 
@@ -68,6 +70,7 @@ void print_usage() {
         "  --predict <on|off>        client-side prediction (default on)\n"
         "  --duration <seconds>      run time (default 10)\n"
         "  --csv <path>              write per-second client stats CSV\n"
+        "  --trace <path>            write rendered positions, 20 times a second\n"
         "  --help                    show this help\n");
 }
 
@@ -147,6 +150,12 @@ bool parse_options(int argc, char** argv, Options& options) {
                 return false;
             }
             options.csv_path = value;
+        } else if (arg == "--trace") {
+            if (!next(value)) {
+                std::fprintf(stderr, "invalid --trace\n");
+                return false;
+            }
+            options.trace_path = value;
         } else {
             std::fprintf(stderr, "unknown option: %s\n", arg.c_str());
             return false;
@@ -211,6 +220,15 @@ int main(int argc, char** argv) {
         }
         csv << "t_seconds,joined,entity,rtt_ms,corrections,resyncs,snapshots,loss_pct\n";
     }
+    std::ofstream trace;
+    if (!options.trace_path.empty()) {
+        trace.open(options.trace_path, std::ios::binary);
+        if (!trace) {
+            std::fprintf(stderr, "could not open trace path: %s\n", options.trace_path.c_str());
+            return 1;
+        }
+    }
+    uint64_t last_trace_us = 0;
 
     const auto start = std::chrono::steady_clock::now();
     uint64_t last_stats_us = 0;
@@ -225,6 +243,23 @@ int main(int argc, char** argv) {
             break;
         }
         client.update(now);
+
+        if (trace.is_open() && client.joined() && client.has_world() &&
+            now - last_trace_us >= 50'000) {
+            last_trace_us = now;
+            const Tick target = client.render_tick();
+            EntityState local;
+            bool have_local = false;
+            if (options.predict) {
+                have_local = client.predicted_state_at(target, local);
+            } else if (const EntityState* latest =
+                           client.latest_snapshot().get(client.entity_id())) {
+                local = *latest;
+                have_local = true;
+            }
+            write_trace(trace, target, client.entity_id(), client.render_world(),
+                        have_local ? &local : nullptr);
+        }
 
         if (now - last_stats_us >= 1'000'000) {
             last_stats_us = now;

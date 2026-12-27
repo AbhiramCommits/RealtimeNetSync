@@ -75,6 +75,9 @@ bool Connection::consume_tokens(size_t bytes, bool droppable) {
 
 bool Connection::transmit(PacketType type, const uint8_t* payload, size_t length, bool droppable,
                           uint32_t reliable_id) {
+    if (length > kMaxDatagram - kHeaderBytes) {
+        return false;
+    }
     const size_t total = kHeaderBytes + length;
     if (!consume_tokens(total, droppable)) {
         return false;
@@ -103,7 +106,7 @@ bool Connection::transmit(PacketType type, const uint8_t* payload, size_t length
     }
 
     const size_t wire_size = wire.size();
-    if (wire_size > kMaxDatagram || !transport_->send(remote_, wire.data(), wire_size)) {
+    if (!transport_->send(remote_, wire.data(), wire_size)) {
         tokens_ += static_cast<double>(total);
         return false;
     }
