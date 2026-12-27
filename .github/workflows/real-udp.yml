@@ -3,8 +3,6 @@ name: real-udp
 # Compares the emulator with real UDP sockets over tc netem. Started by hand.
 on:
   workflow_dispatch:
-  push:
-    branches: ["feat/real-udp"]
 
 permissions:
   contents: read
